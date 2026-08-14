@@ -1,0 +1,1138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NYC Pulse · 311 Service Requests, Last 7 Days</title>
+<meta name="description" content="A self-contained dashboard of New York City's last seven days of 311 service requests: live Socrata data, aggregated and drawn by hand on canvas.">
+<style>
+  /* =====================================================================
+     TOKENS
+     Direction: transit map. Cool paper ground, ink-near-black text, and a
+     5-color line-map palette assigned one hue per borough (validated for
+     categorical color-vision-deficiency separation before use). A single
+     dark "platform slate" accent carries the one-series magnitude charts,
+     kept deliberately distinct from the five line colors so it never reads
+     as a sixth borough.
+     ===================================================================== */
+  :root {
+    /* ground + surfaces */
+    --paper: #F3F6FA;          /* cool paper white, page ground */
+    --paper-card: #FFFFFF;     /* card surface */
+    --paper-tint: #ECF1F7;     /* recessed / track surface */
+
+    /* ink */
+    --ink: #12161C;            /* near-black, headings + primary text */
+    --ink-soft: #495260;       /* secondary text */
+    --ink-faint: #8A93A0;      /* tertiary text, axis labels */
+
+    /* structure */
+    --hairline: #D8DEE6;       /* borders */
+    --hairline-soft: #E7EBF0;  /* gridlines */
+
+    /* 5-color borough line-map palette (validated: CVD-safe, lightness-banded) */
+    --line-manhattan: #1257C4;      /* "Signal Blue"   — Manhattan */
+    --line-brooklyn:  #D6293E;      /* "Rush Red"      — Brooklyn */
+    --line-queens:    #E8890C;      /* "Amber Line"    — Queens */
+    --line-bronx:     #1E8E5A;      /* "Meadow Green"  — Bronx */
+    --line-statenisland: #B0217A;   /* "Ferry Magenta" — Staten Island */
+
+    /* single-series magnitude accent (complaint + trend charts, not a borough) */
+    --accent: #2B3A55;         /* "Platform Slate" */
+    --accent-tint: rgba(43, 58, 85, 0.10);
+
+    /* status chip, reserved hues, never reused for series */
+    --status-live-bg: #E7F7EE;
+    --status-live-border: #BFE6D2;
+    --status-live-text: #0B7A4B;
+    --status-sample-bg: #FBF1DE;
+    --status-sample-border: #F0D9A8;
+    --status-sample-text: #8A5A0A;
+
+    /* type */
+    --font-display: "Segoe UI", "Segoe UI Semibold", system-ui, -apple-system, sans-serif;
+    --font-body: "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-mono: "Cascadia Mono", "Cascadia Code", "Consolas", "SFMono-Regular", ui-monospace, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    max-width: 100%;
+    overflow-x: hidden;
+    background: var(--paper);
+  }
+  body {
+    font-family: var(--font-body);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ---------------------------------------------------------------------
+     Signature element: the line strip. Five equal borough-colored bars,
+     the page's first mark, a transit-map wayfinding cue before any words.
+     --------------------------------------------------------------------- */
+  .line-strip {
+    display: flex;
+    width: 100%;
+    height: 7px;
+  }
+  .line-strip span {
+    flex: 1 1 0;
+  }
+  .line-strip .m  { background: var(--line-manhattan); }
+  .line-strip .bk { background: var(--line-brooklyn); }
+  .line-strip .q  { background: var(--line-queens); }
+  .line-strip .bx { background: var(--line-bronx); }
+  .line-strip .si { background: var(--line-statenisland); }
+
+  .container {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 0 clamp(16px, 4vw, 32px);
+  }
+
+  /* ---------------------------------------------------------------------
+     Header
+     --------------------------------------------------------------------- */
+  .page-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    padding: clamp(20px, 4vw, 36px) 0 20px;
+  }
+  .brand h1 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: clamp(28px, 5.5vw, 44px);
+    letter-spacing: -0.03em;
+    line-height: 1;
+  }
+  .brand .tagline {
+    margin: 8px 0 0;
+    color: var(--ink-soft);
+    font-size: clamp(13px, 2vw, 15px);
+  }
+  .status-chip {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.01em;
+    padding: 7px 14px;
+    border-radius: 999px;
+    border: 1px solid var(--hairline);
+    background: var(--paper-card);
+    color: var(--ink-soft);
+    white-space: nowrap;
+  }
+  .status-chip.is-live {
+    background: var(--status-live-bg);
+    border-color: var(--status-live-border);
+    color: var(--status-live-text);
+  }
+  .status-chip.is-sample {
+    background: var(--status-sample-bg);
+    border-color: var(--status-sample-border);
+    color: var(--status-sample-text);
+  }
+
+  /* ---------------------------------------------------------------------
+     Stat row
+     --------------------------------------------------------------------- */
+  .stat-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+  .stat-card {
+    background: var(--paper-card);
+    border: 1px solid var(--hairline);
+    border-radius: 10px;
+    padding: 16px;
+  }
+  .stat-label {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--ink-faint);
+  }
+  .stat-value {
+    display: block;
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: clamp(20px, 3.2vw, 28px);
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+    margin-top: 6px;
+    line-height: 1.15;
+  }
+  .stat-sub {
+    display: block;
+    margin-top: 4px;
+    font-size: 12.5px;
+    color: var(--ink-soft);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---------------------------------------------------------------------
+     Insight banner
+     --------------------------------------------------------------------- */
+  .insight-banner {
+    background: var(--paper-card);
+    border: 1px solid var(--hairline);
+    border-left: 5px solid var(--accent);
+    border-radius: 8px;
+    padding: 14px 18px;
+    margin-bottom: 24px;
+  }
+  .insight-banner p {
+    margin: 0;
+    font-size: 14.5px;
+    color: var(--ink);
+  }
+  .insight-eyebrow {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--ink-faint);
+    margin-bottom: 4px;
+  }
+
+  /* ---------------------------------------------------------------------
+     Chart grid + cards
+     --------------------------------------------------------------------- */
+  .chart-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 8px;
+  }
+  .chart-card {
+    grid-column: span 1;
+    background: var(--paper-card);
+    border: 1px solid var(--hairline);
+    border-radius: 12px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+  }
+  .chart-card--wide {
+    grid-column: 1 / -1;
+  }
+  .chart-card h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 16px;
+    letter-spacing: -0.01em;
+  }
+  .chart-eyebrow {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--ink-faint);
+    margin-top: 3px;
+    margin-bottom: 12px;
+  }
+  .chart-canvas {
+    display: block;
+    width: 100%;
+  }
+  #chartComplaints { height: 300px; }
+  #chartBorough { height: 260px; }
+  #chartTrend { height: 240px; }
+
+  .chart-note {
+    margin: 8px 0 0;
+    font-size: 12px;
+    color: var(--ink-faint);
+  }
+  .takeaway {
+    margin: 12px 0 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--hairline-soft);
+    font-size: 13.5px;
+    color: var(--ink-soft);
+    line-height: 1.45;
+  }
+
+  /* ---------------------------------------------------------------------
+     Visually-hidden data tables (screen-reader fallback for each chart)
+     --------------------------------------------------------------------- */
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .sr-only th, .sr-only td { font-variant-numeric: tabular-nums; }
+
+  /* ---------------------------------------------------------------------
+     Footer
+     --------------------------------------------------------------------- */
+  footer {
+    margin-top: 32px;
+    padding: 20px 0 40px;
+    border-top: 1px solid var(--hairline);
+  }
+  footer p {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--ink-faint);
+    max-width: 62ch;
+  }
+
+  /* ---------------------------------------------------------------------
+     Entrance motion: subtle, single pass, off entirely under
+     prefers-reduced-motion. Not a decoration layered on top, the only
+     motion this page has.
+     --------------------------------------------------------------------- */
+  @media (prefers-reduced-motion: no-preference) {
+    .stat-card, .chart-card, .insight-banner {
+      animation: rise 360ms ease-out both;
+    }
+    .stat-card:nth-child(1) { animation-delay: 0ms; }
+    .stat-card:nth-child(2) { animation-delay: 50ms; }
+    .stat-card:nth-child(3) { animation-delay: 100ms; }
+    .stat-card:nth-child(4) { animation-delay: 150ms; }
+    .insight-banner { animation-delay: 180ms; }
+    .chart-card:nth-child(1) { animation-delay: 220ms; }
+    .chart-card:nth-child(2) { animation-delay: 260ms; }
+    .chart-card:nth-child(3) { animation-delay: 300ms; }
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+  }
+
+  /* ---------------------------------------------------------------------
+     Responsive
+     --------------------------------------------------------------------- */
+  @media (max-width: 900px) {
+    .chart-grid { grid-template-columns: 1fr; }
+    .chart-card { grid-column: 1 / -1; }
+  }
+  @media (max-width: 640px) {
+    .stat-row { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media (max-width: 420px) {
+    .stat-row { grid-template-columns: 1fr; }
+    #chartComplaints { height: 340px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="line-strip" aria-hidden="true">
+  <span class="m"></span><span class="bk"></span><span class="q"></span><span class="bx"></span><span class="si"></span>
+</div>
+
+<div class="container">
+
+  <header class="page-header">
+    <div class="brand">
+      <h1>NYC PULSE</h1>
+      <p class="tagline">311 service requests across New York City, the last seven days.</p>
+    </div>
+    <div class="status-chip" id="statusChip" role="status" aria-live="polite">checking data source...</div>
+  </header>
+
+  <main>
+    <section class="stat-row" aria-label="Key statistics">
+      <div class="stat-card">
+        <span class="stat-label">Total requests</span>
+        <span class="stat-value" id="statTotal">·</span>
+        <span class="stat-sub" id="statTotalSub">loading</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Busiest borough</span>
+        <span class="stat-value" id="statBorough">·</span>
+        <span class="stat-sub" id="statBoroughSub">loading</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Top complaint</span>
+        <span class="stat-value" id="statType">·</span>
+        <span class="stat-sub" id="statTypeSub">loading</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Day-over-day</span>
+        <span class="stat-value" id="statTrend">·</span>
+        <span class="stat-sub" id="statTrendSub">loading</span>
+      </div>
+    </section>
+
+    <section class="insight-banner">
+      <span class="insight-eyebrow">What stands out</span>
+      <p id="insightText">Crunching the week's 311 data...</p>
+    </section>
+
+    <section class="chart-grid" aria-label="Charts">
+
+      <article class="chart-card">
+        <h2>Top complaint types</h2>
+        <span class="chart-eyebrow">Top 8 &middot; last 7 days &middot; citywide</span>
+        <canvas id="chartComplaints" class="chart-canvas" role="img" aria-label="Horizontal bar chart of the eight most common 311 complaint types in the last seven days, ranked by request count.">
+          Your browser does not support canvas charts. See the data table below for the same numbers.
+        </canvas>
+        <table class="sr-only" id="tableComplaints">
+          <caption>Top complaint types, last 7 days</caption>
+          <thead><tr><th scope="col">Complaint type</th><th scope="col">Requests</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="takeaway" id="takeawayComplaints">Loading...</p>
+      </article>
+
+      <article class="chart-card">
+        <h2>Requests by borough</h2>
+        <span class="chart-eyebrow">5 boroughs &middot; last 7 days</span>
+        <canvas id="chartBorough" class="chart-canvas" role="img" aria-label="Proportional bar and legend showing the share of 311 requests filed by each of the five boroughs in the last seven days.">
+          Your browser does not support canvas charts. See the data table below for the same numbers.
+        </canvas>
+        <table class="sr-only" id="tableBorough">
+          <caption>Requests by borough, last 7 days</caption>
+          <thead><tr><th scope="col">Borough</th><th scope="col">Requests</th><th scope="col">Share</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="takeaway" id="takeawayBorough">Loading...</p>
+      </article>
+
+      <article class="chart-card chart-card--wide">
+        <h2>Requests per day</h2>
+        <span class="chart-eyebrow">Daily volume &middot; last 7 days &middot; citywide</span>
+        <canvas id="chartTrend" class="chart-canvas" role="img" aria-label="Line and area chart of total 311 requests per day over the last seven days, with today's still-in-progress count emphasized as the final point.">
+          Your browser does not support canvas charts. See the data table below for the same numbers.
+        </canvas>
+        <p class="chart-note" id="chartTrendNote">Loading...</p>
+        <table class="sr-only" id="tableTrend">
+          <caption>Requests per day, last 7 days</caption>
+          <thead><tr><th scope="col">Day</th><th scope="col">Requests</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="takeaway" id="takeawayTrend">Loading...</p>
+      </article>
+
+    </section>
+  </main>
+
+  <footer>
+    <p>Built by Don Florencio with AI agents. Data: NYC Open Data, 311 Service Requests. This page makes one kind of request: to data.cityofnewyork.us.</p>
+  </footer>
+
+</div>
+
+<noscript>
+  <div style="max-width:640px;margin:40px auto;padding:16px;font-family:sans-serif;">
+    NYC Pulse needs JavaScript to fetch and draw the data. Please enable JavaScript and reload the page.
+  </div>
+</noscript>
+
+<script>
+(function () {
+  'use strict';
+
+  /* =====================================================================
+     CONFIG
+     ===================================================================== */
+
+  // Public Socrata endpoint for the NYC 311 Service Requests dataset.
+  // No app token required for light, occasional use like this page's three
+  // small aggregate queries. If this were called more often (a live
+  // production dashboard polling every few minutes), the right move is a
+  // free Socrata app token added as a $$app_token param or an
+  // X-App-Token header, which raises the throttling ceiling.
+  var SOCRATA_BASE = 'https://data.cityofnewyork.us/resource/erm2-nwe9.json';
+  var DAYS_BACK = 7; // last 7 calendar days, including today (partial)
+  var FETCH_TIMEOUT_MS = 12000;
+
+  // Borough metadata: display label + the hex each borough is assigned in
+  // the 5-color line-map palette. These hexes must match the --line-*
+  // custom properties defined in the <style> block above.
+  var BOROUGH_META = {
+    'MANHATTAN':      { label: 'Manhattan',      hex: '#1257C4' },
+    'BROOKLYN':       { label: 'Brooklyn',       hex: '#D6293E' },
+    'QUEENS':         { label: 'Queens',         hex: '#E8890C' },
+    'BRONX':          { label: 'Bronx',          hex: '#1E8E5A' },
+    'STATEN ISLAND':  { label: 'Staten Island',  hex: '#B0217A' }
+  };
+  var BOROUGH_ORDER = ['MANHATTAN', 'BROOKLYN', 'QUEENS', 'BRONX', 'STATEN ISLAND'];
+
+  var ACCENT_HEX = '#2B3A55';
+  var INK_HEX = '#12161C';
+  var INK_SOFT_HEX = '#495260';
+  var INK_FAINT_HEX = '#8A93A0';
+  var HAIRLINE_HEX = '#DCE2E9';
+  var HAIRLINE_SOFT_HEX = '#E7EBF0';
+
+  var currentData = null; // shared render state, redrawn on resize
+
+  /* =====================================================================
+     SAMPLE DATA (offline fallback)
+     Invented, clearly-labeled numbers shaped exactly like what the live
+     pipeline produces after aggregation. Both sources feed the same
+     render() function below, so the page behaves identically either way,
+     it just says which one it's showing.
+     ===================================================================== */
+  function buildSampleData() {
+    var today = new Date();
+    // Oldest -> newest, last entry is "today" and intentionally lower,
+    // representing a day still in progress.
+    var dayCounts = [4180, 4520, 4390, 4750, 4610, 5100, 2950];
+    var days = dayCounts.map(function (count, i) {
+      var d = new Date(today);
+      d.setHours(0, 0, 0, 0);
+      d.setDate(d.getDate() - (dayCounts.length - 1 - i));
+      return { date: d, count: count };
+    });
+
+    var complaintTotals = [
+      { type: 'Illegal Parking',          count: 4650 },
+      { type: 'Noise - Residential',      count: 3980 },
+      { type: 'HEAT/HOT WATER',           count: 3410 },
+      { type: 'Street Condition',         count: 2180 },
+      { type: 'Noise - Street/Sidewalk',  count: 1920 },
+      { type: 'Blocked Driveway',         count: 1780 },
+      { type: 'Water System',             count: 1360 },
+      { type: 'Rodent',                   count: 1140 }
+    ];
+
+    var boroughTotals = {
+      'BROOKLYN': 9450, 'QUEENS': 8380, 'MANHATTAN': 6120, 'BRONX': 5200, 'STATEN ISLAND': 1200
+    };
+
+    var noiseByBorough = {
+      'BROOKLYN': 2150, 'QUEENS': 1480, 'MANHATTAN': 1320, 'BRONX': 750, 'STATEN ISLAND': 200
+    };
+
+    var total = dayCounts.reduce(function (a, b) { return a + b; }, 0); // 30,500
+
+    return {
+      total: total,
+      days: days,
+      complaintTotals: complaintTotals,
+      boroughTotals: boroughTotals,
+      noiseByBorough: noiseByBorough,
+      isSample: true
+    };
+  }
+
+  /* =====================================================================
+     LIVE DATA
+     Three small aggregate queries, no raw rows downloaded:
+       1) total    - count(*) for the window
+       2) crosstab - count(*) grouped by complaint_type + borough (covers
+                     the top-8 complaint chart, the borough chart, AND the
+                     noise-by-borough figure behind the insight line, all
+                     from one grouped result set)
+       3) per-day  - count(*) grouped by calendar day, for the trend chart
+     ===================================================================== */
+
+  function pad2(n) { return String(n).padStart(2, '0'); }
+
+  function isoLocalMidnight(date) {
+    return date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate()) + 'T00:00:00.000';
+  }
+
+  function buildUrl(params) {
+    var parts = [];
+    for (var key in params) {
+      if (Object.prototype.hasOwnProperty.call(params, key)) {
+        parts.push(encodeURIComponent(key) + '=' + encodeURIComponent(params[key]));
+      }
+    }
+    return SOCRATA_BASE + '?' + parts.join('&');
+  }
+
+  function fetchJsonWithTimeout(url, timeoutMs) {
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, timeoutMs);
+    return fetch(url, { signal: controller.signal, headers: { 'Accept': 'application/json' } })
+      .then(function (res) {
+        if (!res.ok) {
+          // Covers 429 (rate limited) and any other non-2xx cleanly.
+          throw new Error('Socrata request failed: HTTP ' + res.status);
+        }
+        return res.json();
+      })
+      .finally(function () { clearTimeout(timer); });
+  }
+
+  function fetchLiveData() {
+    var cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - (DAYS_BACK - 1));
+    cutoff.setHours(0, 0, 0, 0);
+    var whereClause = "created_date >= '" + isoLocalMidnight(cutoff) + "'";
+
+    var totalUrl = buildUrl({
+      '$select': 'count(*) AS total',
+      '$where': whereClause
+    });
+
+    var crossUrl = buildUrl({
+      '$select': 'complaint_type, borough, count(*) AS cnt',
+      '$where': whereClause + " AND complaint_type IS NOT NULL AND borough IS NOT NULL",
+      '$group': 'complaint_type, borough',
+      '$order': 'cnt DESC',
+      '$limit': '5000'
+    });
+
+    var dayUrl = buildUrl({
+      '$select': 'date_trunc_ymd(created_date) AS day, count(*) AS cnt',
+      '$where': whereClause,
+      '$group': 'day',
+      '$order': 'day',
+      '$limit': '20'
+    });
+
+    return Promise.all([
+      fetchJsonWithTimeout(totalUrl, FETCH_TIMEOUT_MS),
+      fetchJsonWithTimeout(crossUrl, FETCH_TIMEOUT_MS),
+      fetchJsonWithTimeout(dayUrl, FETCH_TIMEOUT_MS)
+    ]).then(function (results) {
+      var totalRes = results[0];
+      var crossRes = results[1];
+      var dayRes = results[2];
+
+      if (!Array.isArray(totalRes) || !totalRes[0] || typeof totalRes[0].total === 'undefined') {
+        throw new Error('Empty or malformed total response');
+      }
+      var total = parseInt(totalRes[0].total, 10) || 0;
+
+      if (!Array.isArray(crossRes) || crossRes.length === 0) {
+        throw new Error('Empty crosstab response');
+      }
+      if (!Array.isArray(dayRes) || dayRes.length === 0) {
+        throw new Error('Empty day response');
+      }
+
+      var complaintMap = {};
+      var boroughMap = {};
+      var noiseMap = {};
+
+      crossRes.forEach(function (row) {
+        var type = (row.complaint_type || '').trim();
+        var boro = (row.borough || '').trim().toUpperCase();
+        var cnt = parseInt(row.cnt, 10) || 0;
+        if (!type || !boro || !cnt) return;
+
+        complaintMap[type] = (complaintMap[type] || 0) + cnt;
+        boroughMap[boro] = (boroughMap[boro] || 0) + cnt;
+        if (/noise/i.test(type)) {
+          noiseMap[boro] = (noiseMap[boro] || 0) + cnt;
+        }
+      });
+
+      var complaintTotals = Object.keys(complaintMap)
+        .map(function (type) { return { type: type, count: complaintMap[type] }; })
+        .sort(function (a, b) { return b.count - a.count; })
+        .slice(0, 8);
+
+      var boroughTotals = {};
+      BOROUGH_ORDER.forEach(function (b) { boroughTotals[b] = boroughMap[b] || 0; });
+
+      var noiseByBorough = {};
+      BOROUGH_ORDER.forEach(function (b) { noiseByBorough[b] = noiseMap[b] || 0; });
+
+      var days = dayRes
+        .map(function (row) { return { date: new Date(row.day), count: parseInt(row.cnt, 10) || 0 }; })
+        .filter(function (d) { return !isNaN(d.date.getTime()); })
+        .sort(function (a, b) { return a.date - b.date; });
+
+      if (complaintTotals.length === 0 || days.length === 0) {
+        throw new Error('Insufficient data after aggregation');
+      }
+
+      return {
+        total: total,
+        days: days,
+        complaintTotals: complaintTotals,
+        boroughTotals: boroughTotals,
+        noiseByBorough: noiseByBorough,
+        isSample: false
+      };
+    });
+  }
+
+  /* =====================================================================
+     RENDER: stats, insight, takeaways, tables
+     ===================================================================== */
+
+  function fmtNum(n) { return n.toLocaleString('en-US'); }
+
+  function weekdayShort(date) { return date.toLocaleDateString('en-US', { weekday: 'short' }); }
+  function weekdayLabel(date) { return date.toLocaleDateString('en-US', { weekday: 'long' }); }
+  function monthDayLabel(date) { return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); }
+
+  function isSameCalendarDay(a, b) {
+    return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  }
+
+  function sortedBoroughEntries(boroughTotals) {
+    return BOROUGH_ORDER
+      .map(function (b) { return { key: b, label: BOROUGH_META[b].label, hex: BOROUGH_META[b].hex, count: boroughTotals[b] || 0 }; })
+      .sort(function (a, b) { return b.count - a.count; });
+  }
+
+  function updateStatusChip(sourceLabel) {
+    var chip = document.getElementById('statusChip');
+    if (sourceLabel === 'live') {
+      var now = new Date();
+      chip.textContent = 'live data · fetched ' + pad2(now.getHours()) + ':' + pad2(now.getMinutes());
+      chip.classList.add('is-live');
+      chip.classList.remove('is-sample');
+    } else {
+      chip.textContent = 'sample data · live fetch unavailable';
+      chip.classList.add('is-sample');
+      chip.classList.remove('is-live');
+    }
+  }
+
+  function updateStats(data) {
+    document.getElementById('statTotal').textContent = fmtNum(data.total);
+    document.getElementById('statTotalSub').textContent = 'last 7 days, citywide';
+
+    var boroughEntries = sortedBoroughEntries(data.boroughTotals);
+    var topBorough = boroughEntries[0];
+    var topBoroughPct = data.total ? Math.round((topBorough.count / data.total) * 100) : 0;
+    document.getElementById('statBorough').textContent = topBorough.label;
+    document.getElementById('statBoroughSub').textContent = fmtNum(topBorough.count) + ' requests (' + topBoroughPct + '% of total)';
+
+    var topType = data.complaintTotals[0];
+    var topTypePct = data.total ? (topType.count / data.total) * 100 : 0;
+    document.getElementById('statType').textContent = topType.type;
+    document.getElementById('statTypeSub').textContent = fmtNum(topType.count) + ' requests (' + (topTypePct < 1 ? '<1' : Math.round(topTypePct)) + '% of total)';
+
+    var days = data.days;
+    var trendValueText = '·';
+    var trendSubText = 'not enough days to compare';
+    if (days.length >= 3) {
+      var yesterday = days[days.length - 2];
+      var dayBefore = days[days.length - 3];
+      if (dayBefore.count > 0) {
+        var pct = ((yesterday.count - dayBefore.count) / dayBefore.count) * 100;
+        var dir = pct >= 0 ? 'up' : 'down';
+        trendValueText = (pct >= 0 ? '+' : '') + pct.toFixed(0) + '%';
+        trendSubText = dir + ' vs. the day before (' + weekdayLabel(dayBefore.date) + ' to ' + weekdayLabel(yesterday.date) + ')';
+      }
+    }
+    document.getElementById('statTrend').textContent = trendValueText;
+    document.getElementById('statTrendSub').textContent = trendSubText;
+  }
+
+  function updateInsight(data) {
+    var el = document.getElementById('insightText');
+    var entries = BOROUGH_ORDER.map(function (b) { return { label: BOROUGH_META[b].label, count: data.noiseByBorough[b] || 0 }; });
+    entries.sort(function (a, b) { return b.count - a.count; });
+    var noiseTotal = entries.reduce(function (s, e) { return s + e.count; }, 0);
+
+    if (noiseTotal === 0) {
+      el.textContent = 'No noise complaints turned up in this window, an unusually quiet stretch for New York City.';
+      return;
+    }
+    var top = entries[0];
+    var pct = Math.round((top.count / noiseTotal) * 100);
+    el.textContent = top.label + ' leads the city in noise complaints this week: ' + fmtNum(top.count) + ' reports, ' + pct + '% of all noise complaints citywide.';
+  }
+
+  function updateTakeaways(data) {
+    var top = data.complaintTotals[0];
+    var topPct = data.total ? Math.round((top.count / data.total) * 100) : 0;
+    document.getElementById('takeawayComplaints').textContent =
+      top.type + ' was the most reported issue this week, with ' + fmtNum(top.count) + ' requests, about ' + topPct + '% of everything logged.';
+
+    var boroughEntries = sortedBoroughEntries(data.boroughTotals);
+    var boroughTotal = boroughEntries.reduce(function (s, e) { return s + e.count; }, 0);
+    var topBorough = boroughEntries[0];
+    var topBoroughPct = boroughTotal ? Math.round((topBorough.count / boroughTotal) * 100) : 0;
+    document.getElementById('takeawayBorough').textContent =
+      topBorough.label + ' filed the most requests this week: ' + fmtNum(topBorough.count) + ', ' + topBoroughPct + '% of the citywide total shown here.';
+
+    var days = data.days;
+    var busiest = days[0];
+    days.forEach(function (d) { if (d.count > busiest.count) busiest = d; });
+    var avg = Math.round(days.reduce(function (s, d) { return s + d.count; }, 0) / days.length);
+    document.getElementById('takeawayTrend').textContent =
+      'The busiest day was ' + weekdayLabel(busiest.date) + ' with ' + fmtNum(busiest.count) + ' requests; the week is averaging ' + fmtNum(avg) + ' a day.';
+  }
+
+  // The dataset's most recent day is not always calendar-today: NYC Open
+  // Data typically publishes 311 records with a day or two of lag, so the
+  // last bucket in a "last 7 days" query is sometimes yesterday or the day
+  // before, not a partial today. Check rather than assume, so the caption
+  // never claims a still-in-progress day that has, in fact, already closed.
+  function updateTrendNote(data) {
+    var el = document.getElementById('chartTrendNote');
+    var days = data.days;
+    var last = days[days.length - 1];
+    var now = new Date();
+    if (isSameCalendarDay(last.date, now)) {
+      el.textContent = 'The emphasized point on the right is today: the count is still climbing as the day goes on.';
+    } else {
+      el.textContent = 'The emphasized point on the right is ' + weekdayLabel(last.date) + ', ' + monthDayLabel(last.date) + ', the most recent day in this data. NYC Open Data typically lags a day or two behind real time.';
+    }
+  }
+
+  function fillTables(data) {
+    var cBody = document.querySelector('#tableComplaints tbody');
+    cBody.innerHTML = '';
+    data.complaintTotals.forEach(function (item) {
+      var tr = document.createElement('tr');
+      var td1 = document.createElement('td'); td1.textContent = item.type;
+      var td2 = document.createElement('td'); td2.textContent = fmtNum(item.count);
+      tr.appendChild(td1); tr.appendChild(td2);
+      cBody.appendChild(tr);
+    });
+
+    var bBody = document.querySelector('#tableBorough tbody');
+    bBody.innerHTML = '';
+    var boroughEntries = sortedBoroughEntries(data.boroughTotals);
+    var boroughTotal = boroughEntries.reduce(function (s, e) { return s + e.count; }, 0);
+    boroughEntries.forEach(function (e) {
+      var tr = document.createElement('tr');
+      var td1 = document.createElement('td'); td1.textContent = e.label;
+      var td2 = document.createElement('td'); td2.textContent = fmtNum(e.count);
+      var td3 = document.createElement('td'); td3.textContent = (boroughTotal ? Math.round((e.count / boroughTotal) * 100) : 0) + '%';
+      tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3);
+      bBody.appendChild(tr);
+    });
+
+    var tBody = document.querySelector('#tableTrend tbody');
+    tBody.innerHTML = '';
+    data.days.forEach(function (d) {
+      var tr = document.createElement('tr');
+      var td1 = document.createElement('td'); td1.textContent = d.date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+      var td2 = document.createElement('td'); td2.textContent = fmtNum(d.count);
+      tr.appendChild(td1); tr.appendChild(td2);
+      tBody.appendChild(tr);
+    });
+  }
+
+  /* =====================================================================
+     CANVAS DRAWING
+     ===================================================================== */
+
+  function setupCanvas(canvas) {
+    var dpr = window.devicePixelRatio || 1;
+    var rect = canvas.getBoundingClientRect();
+    var w = Math.max(rect.width, 1);
+    var h = Math.max(rect.height, 1);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    var ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    return { ctx: ctx, w: w, h: h };
+  }
+
+  function niceMax(value) {
+    if (value <= 0) return 10;
+    var magnitude = Math.pow(10, Math.floor(Math.log10(value)));
+    var residual = value / magnitude;
+    var niceResidual;
+    if (residual > 5) niceResidual = 10;
+    else if (residual > 2) niceResidual = 5;
+    else if (residual > 1) niceResidual = 2;
+    else niceResidual = 1;
+    return niceResidual * magnitude;
+  }
+
+  function roundRect(ctx, x, y, width, height, radius) {
+    var w = Math.max(width, 0);
+    var r = Math.max(0, Math.min(radius, height / 2, w / 2));
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    if (r > 0) ctx.arcTo(x + w, y, x + w, y + r, r);
+    ctx.lineTo(x + w, y + height - r);
+    if (r > 0) ctx.arcTo(x + w, y + height, x + w - r, y + height, r);
+    ctx.lineTo(x + r, y + height);
+    if (r > 0) ctx.arcTo(x, y + height, x, y + height - r, r);
+    ctx.lineTo(x, y + r);
+    if (r > 0) ctx.arcTo(x, y, x + r, y, r);
+    ctx.closePath();
+  }
+
+  function roundRectSelective(ctx, x, y, width, height, radius, roundLeft, roundRight) {
+    var w = Math.max(width, 0);
+    var r = Math.max(0, Math.min(radius, height / 2, w / 2));
+    var rl = roundLeft ? r : 0;
+    var rr = roundRight ? r : 0;
+    ctx.beginPath();
+    ctx.moveTo(x + rl, y);
+    ctx.lineTo(x + w - rr, y);
+    if (rr > 0) ctx.arcTo(x + w, y, x + w, y + rr, rr);
+    ctx.lineTo(x + w, y + height - rr);
+    if (rr > 0) ctx.arcTo(x + w, y + height, x + w - rr, y + height, rr);
+    ctx.lineTo(x + rl, y + height);
+    if (rl > 0) ctx.arcTo(x, y + height, x, y + height - rl, rl);
+    ctx.lineTo(x, y + rl);
+    if (rl > 0) ctx.arcTo(x, y, x + rl, y, rl);
+    ctx.closePath();
+  }
+
+  function truncateToWidth(ctx, text, maxWidth) {
+    if (ctx.measureText(text).width <= maxWidth) return text;
+    var t = text;
+    while (t.length > 1 && ctx.measureText(t + '…').width > maxWidth) {
+      t = t.slice(0, -1);
+    }
+    return t + '…';
+  }
+
+  function drawComplaintChart(data) {
+    var canvas = document.getElementById('chartComplaints');
+    if (!canvas) return;
+    var setup = setupCanvas(canvas);
+    var ctx = setup.ctx, w = setup.w, h = setup.h;
+    var items = data.complaintTotals.slice(0, 8);
+
+    if (items.length === 0) {
+      ctx.fillStyle = INK_FAINT_HEX;
+      ctx.font = '13px "Segoe UI", sans-serif';
+      ctx.fillText('No complaint data available.', 12, 20);
+      return;
+    }
+
+    var maxVal = niceMax(items[0].count);
+    var leftPad = 2, rightPad = 62;
+    var topPad = 6, bottomPad = 6;
+    var n = items.length;
+    var blockH = (h - topPad - bottomPad) / n;
+    var labelH = 15;
+    var barH = Math.max(blockH - labelH - 4, 6);
+    var barMaxWidth = w - leftPad - rightPad;
+
+    items.forEach(function (item, i) {
+      var blockTop = topPad + i * blockH;
+
+      ctx.font = '600 12px "Segoe UI", sans-serif';
+      ctx.fillStyle = INK_HEX;
+      ctx.textAlign = 'left';
+      var label = truncateToWidth(ctx, item.type, w - rightPad - leftPad - 4);
+      ctx.fillText(label, leftPad, blockTop + 11);
+
+      var barY = blockTop + labelH;
+      ctx.fillStyle = HAIRLINE_SOFT_HEX;
+      roundRect(ctx, leftPad, barY, barMaxWidth, barH, barH / 2);
+      ctx.fill();
+
+      var barWidth = Math.max((item.count / maxVal) * barMaxWidth, 4);
+      ctx.fillStyle = ACCENT_HEX;
+      roundRect(ctx, leftPad, barY, barWidth, barH, barH / 2);
+      ctx.fill();
+
+      ctx.font = '12px "Cascadia Mono", "Consolas", monospace';
+      ctx.fillStyle = INK_SOFT_HEX;
+      ctx.textAlign = 'left';
+      ctx.fillText(fmtNum(item.count), leftPad + barMaxWidth + 8, barY + barH / 2 + 4);
+    });
+  }
+
+  function drawBoroughChart(data) {
+    var canvas = document.getElementById('chartBorough');
+    if (!canvas) return;
+    var setup = setupCanvas(canvas);
+    var ctx = setup.ctx, w = setup.w, h = setup.h;
+    var entries = sortedBoroughEntries(data.boroughTotals);
+    var total = entries.reduce(function (s, e) { return s + e.count; }, 0);
+
+    if (total === 0) {
+      ctx.fillStyle = INK_FAINT_HEX;
+      ctx.font = '13px "Segoe UI", sans-serif';
+      ctx.fillText('No borough data available.', 12, 20);
+      return;
+    }
+
+    var barX = 2, barY = 18, barH = 26, barW = w - 4;
+    var gap = 2;
+    var innerWidth = barW - gap * (entries.length - 1);
+
+    var x = barX;
+    entries.forEach(function (e, i) {
+      var segWidth = e.count > 0 ? Math.max((e.count / total) * innerWidth, 3) : 0;
+      var isFirst = i === 0, isLast = i === entries.length - 1;
+      ctx.fillStyle = e.hex;
+      roundRectSelective(ctx, x, barY, segWidth, barH, 6, isFirst, isLast);
+      ctx.fill();
+      x += segWidth + gap;
+    });
+
+    var legendTop = barY + barH + 18;
+    var rowH = (h - legendTop) / entries.length;
+    entries.forEach(function (e, i) {
+      var y = legendTop + i * rowH + rowH / 2;
+
+      ctx.beginPath();
+      ctx.fillStyle = e.hex;
+      ctx.arc(barX + 5, y, 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.font = '600 12px "Segoe UI", sans-serif';
+      ctx.fillStyle = INK_HEX;
+      ctx.textAlign = 'left';
+      ctx.fillText(e.label, barX + 16, y + 4);
+
+      var pct = total ? Math.round((e.count / total) * 100) : 0;
+      ctx.font = '12px "Cascadia Mono", "Consolas", monospace';
+      ctx.fillStyle = INK_SOFT_HEX;
+      ctx.textAlign = 'right';
+      ctx.fillText(fmtNum(e.count) + '  (' + pct + '%)', w - 4, y + 4);
+      ctx.textAlign = 'left';
+    });
+  }
+
+  function drawTrendChart(data) {
+    var canvas = document.getElementById('chartTrend');
+    if (!canvas) return;
+    var setup = setupCanvas(canvas);
+    var ctx = setup.ctx, w = setup.w, h = setup.h;
+    var days = data.days;
+
+    if (!days || days.length === 0) {
+      ctx.fillStyle = INK_FAINT_HEX;
+      ctx.font = '13px "Segoe UI", sans-serif';
+      ctx.fillText('No daily data available.', 12, 20);
+      return;
+    }
+
+    var padLeft = 46, padRight = 14, padTop = 14, padBottom = 24;
+    var plotW = w - padLeft - padRight;
+    var plotH = h - padTop - padBottom;
+    var rawMax = Math.max.apply(null, days.map(function (d) { return d.count; }));
+    var maxVal = niceMax(rawMax);
+    var gridSteps = 4;
+
+    ctx.strokeStyle = HAIRLINE_SOFT_HEX;
+    ctx.lineWidth = 1;
+    ctx.font = '11px "Cascadia Mono", "Consolas", monospace';
+    ctx.fillStyle = INK_FAINT_HEX;
+    ctx.textAlign = 'right';
+    for (var i = 0; i <= gridSteps; i++) {
+      var val = (maxVal / gridSteps) * i;
+      var gy = padTop + plotH - (val / maxVal) * plotH;
+      ctx.beginPath();
+      ctx.moveTo(padLeft, gy + 0.5);
+      ctx.lineTo(padLeft + plotW, gy + 0.5);
+      ctx.stroke();
+      ctx.fillText(fmtNum(Math.round(val)), padLeft - 8, gy + 3);
+    }
+
+    var n = days.length;
+    var stepX = n > 1 ? plotW / (n - 1) : 0;
+    var points = days.map(function (d, i) {
+      var x = padLeft + stepX * i;
+      var y = padTop + plotH - (d.count / maxVal) * plotH;
+      return { x: x, y: y, d: d };
+    });
+
+    ctx.beginPath();
+    ctx.moveTo(points[0].x, padTop + plotH);
+    points.forEach(function (p) { ctx.lineTo(p.x, p.y); });
+    ctx.lineTo(points[points.length - 1].x, padTop + plotH);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(43, 58, 85, 0.10)';
+    ctx.fill();
+
+    ctx.beginPath();
+    points.forEach(function (p, i) { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
+    ctx.strokeStyle = ACCENT_HEX;
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    points.forEach(function (p, i) {
+      var isLast = i === points.length - 1;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, isLast ? 5 : 3, 0, Math.PI * 2);
+      ctx.fillStyle = isLast ? ACCENT_HEX : '#FFFFFF';
+      ctx.fill();
+      if (!isLast) {
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = ACCENT_HEX;
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
+        ctx.strokeStyle = ACCENT_HEX;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    });
+
+    ctx.textAlign = 'center';
+    ctx.font = '11px "Cascadia Mono", "Consolas", monospace';
+    ctx.fillStyle = INK_FAINT_HEX;
+    points.forEach(function (p, i) {
+      var label = weekdayShort(p.d.date) + (i === points.length - 1 ? ' *' : '');
+      ctx.fillText(label, p.x, h - 6);
+    });
+    ctx.textAlign = 'left';
+  }
+
+  function drawAll() {
+    if (!currentData) return;
+    drawComplaintChart(currentData);
+    drawBoroughChart(currentData);
+    drawTrendChart(currentData);
+  }
+
+  /* =====================================================================
+     INIT
+     ===================================================================== */
+
+  function render(data, sourceLabel) {
+    currentData = data;
+    updateStatusChip(sourceLabel);
+    updateStats(data);
+    updateInsight(data);
+    updateTakeaways(data);
+    updateTrendNote(data);
+    fillTables(data);
+    drawAll();
+  }
+
+  function init() {
+    fetchLiveData()
+      .then(function (data) { render(data, 'live'); })
+      .catch(function (err) {
+        // Network failure, CORS block (can happen when this file is opened
+        // directly as file:// in some browsers), a 429 rate limit, a
+        // timeout, or a malformed response all land here. Whatever the
+        // cause, the page still has to render something complete and
+        // honest about what it's showing.
+        console.warn('NYC Pulse: live fetch unavailable, showing sample data.', err);
+        render(buildSampleData(), 'sample');
+      });
+  }
+
+  var resizeTimer = null;
+  window.addEventListener('resize', function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(drawAll, 150);
+  });
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
+</script>
+
+</body>
+</html>
