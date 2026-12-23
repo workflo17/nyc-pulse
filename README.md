@@ -75,4 +75,4 @@ and open `http://localhost:8000`.
 - As noted above, the live feed can lag by a day or two on its most recent entries. The page never hides this, but it does mean the last point or two on the trend chart is sometimes lower than the surrounding days simply because the data isn't fully in yet, not because requests actually dropped.
 - No auto-refresh. The page fetches once on load. Reload it for a newer snapshot.
 
-Built by Don Florencio with AI agents.
+Built by Workflo with AI agents.
