@@ -7,51 +7,42 @@
 <meta name="description" content="A self-contained dashboard of New York City's last seven days of 311 service requests: live Socrata data, aggregated and drawn by hand on canvas.">
 <style>
   /* =====================================================================
-     TOKENS
-     Direction: transit map. Cool paper ground, ink-near-black text, and a
-     5-color line-map palette assigned one hue per borough (validated for
-     categorical color-vision-deficiency separation before use). A single
-     dark "platform slate" accent carries the one-series magnitude charts,
-     kept deliberately distinct from the five line colors so it never reads
-     as a sixth borough.
+     Direction: street signs. 311 is a city answering for its streets, so
+     the page borrows the city's own sign shop: a green street blade for
+     the name, white regulation plates with a green or red band for the
+     week's four facts, and a road-sign face (DIN, which ships with
+     Windows and macOS, so the page still asks the network for nothing
+     but the data). The five borough colours stay with the charts.
      ===================================================================== */
   :root {
     /* ground + surfaces */
-    --paper: #F3F6FA;          /* cool paper white, page ground */
-    --paper-card: #FFFFFF;     /* card surface */
-    --paper-tint: #ECF1F7;     /* recessed / track surface */
+    --paper: #E4E6E3;          /* sidewalk grey, page ground */
+    --paper-card: #FFFFFF;     /* a sign plate, and the charts' backing */
 
     /* ink */
-    --ink: #12161C;            /* near-black, headings + primary text */
-    --ink-soft: #495260;       /* secondary text */
-    --ink-faint: #8A93A0;      /* tertiary text, axis labels */
+    --ink: #111418;
+    --ink-soft: #3A434C;
+    --ink-faint: #56606B;
+
+    /* the sign shop's two colours */
+    --sign-green: #00694E;     /* street blades, and plates that state a fact */
+    --sign-red: #C1121F;       /* plates that name a complaint, or a rise */
 
     /* structure */
-    --hairline: #D8DEE6;       /* borders */
-    --hairline-soft: #E7EBF0;  /* gridlines */
+    --hairline: #BFC5C1;
 
     /* 5-color borough line-map palette (validated: CVD-safe, lightness-banded) */
-    --line-manhattan: #1257C4;      /* "Signal Blue"   — Manhattan */
-    --line-brooklyn:  #D6293E;      /* "Rush Red"      — Brooklyn */
-    --line-queens:    #E8890C;      /* "Amber Line"    — Queens */
-    --line-bronx:     #1E8E5A;      /* "Meadow Green"  — Bronx */
-    --line-statenisland: #B0217A;   /* "Ferry Magenta" — Staten Island */
+    --line-manhattan: #1257C4;
+    --line-brooklyn:  #D6293E;
+    --line-queens:    #E8890C;
+    --line-bronx:     #1E8E5A;
+    --line-statenisland: #B0217A;
 
     /* single-series magnitude accent (complaint + trend charts, not a borough) */
-    --accent: #2B3A55;         /* "Platform Slate" */
-    --accent-tint: rgba(43, 58, 85, 0.10);
-
-    /* status chip, reserved hues, never reused for series */
-    --status-live-bg: #E7F7EE;
-    --status-live-border: #BFE6D2;
-    --status-live-text: #0B7A4B;
-    --status-sample-bg: #FBF1DE;
-    --status-sample-border: #F0D9A8;
-    --status-sample-text: #8A5A0A;
+    --accent: #2B3A55;
 
     /* type */
-    --font-display: "Segoe UI", "Segoe UI Semibold", system-ui, -apple-system, sans-serif;
-    --font-body: "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-sign: "Bahnschrift", "DIN Alternate", "DIN Condensed", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
     --font-mono: "Cascadia Mono", "Cascadia Code", "Consolas", "SFMono-Regular", ui-monospace, monospace;
   }
 
@@ -64,28 +55,11 @@
     background: var(--paper);
   }
   body {
-    font-family: var(--font-body);
+    font-family: var(--font-sign);
+    font-size: 16px;
     color: var(--ink);
     -webkit-font-smoothing: antialiased;
   }
-
-  /* ---------------------------------------------------------------------
-     Signature element: the line strip. Five equal borough-colored bars,
-     the page's first mark, a transit-map wayfinding cue before any words.
-     --------------------------------------------------------------------- */
-  .line-strip {
-    display: flex;
-    width: 100%;
-    height: 7px;
-  }
-  .line-strip span {
-    flex: 1 1 0;
-  }
-  .line-strip .m  { background: var(--line-manhattan); }
-  .line-strip .bk { background: var(--line-brooklyn); }
-  .line-strip .q  { background: var(--line-queens); }
-  .line-strip .bx { background: var(--line-bronx); }
-  .line-strip .si { background: var(--line-statenisland); }
 
   .container {
     max-width: 1180px;
@@ -94,156 +68,156 @@
   }
 
   /* ---------------------------------------------------------------------
-     Header
+     Header: the name on a street blade
      --------------------------------------------------------------------- */
   .page-header {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
     justify-content: space-between;
-    gap: 12px;
-    padding: clamp(20px, 4vw, 36px) 0 20px;
+    gap: 14px 24px;
+    padding: clamp(22px, 4vw, 40px) 0 28px;
   }
   .brand h1 {
+    display: inline-block;
     margin: 0;
-    font-family: var(--font-display);
-    font-weight: 800;
-    font-size: clamp(28px, 5.5vw, 44px);
-    letter-spacing: -0.03em;
+    padding: 0.4em 0.75em 0.34em;
+    background: var(--sign-green);
+    color: #fff;
+    font-family: var(--font-sign);
+    font-weight: 700;
+    font-size: clamp(27px, 5vw, 42px);
+    letter-spacing: 0.035em;
     line-height: 1;
+    border-radius: 7px;
+    /* the white keyline every street blade carries inside its edge */
+    box-shadow: inset 0 0 0 3px var(--sign-green), inset 0 0 0 5px #fff;
   }
   .brand .tagline {
-    margin: 8px 0 0;
+    margin: 14px 0 0;
     color: var(--ink-soft);
-    font-size: clamp(13px, 2vw, 15px);
+    font-size: clamp(15px, 2vw, 18px);
   }
   .status-chip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: 13px;
     font-variant-numeric: tabular-nums;
-    letter-spacing: 0.01em;
-    padding: 7px 14px;
-    border-radius: 999px;
-    border: 1px solid var(--hairline);
-    background: var(--paper-card);
     color: var(--ink-soft);
     white-space: nowrap;
   }
-  .status-chip.is-live {
-    background: var(--status-live-bg);
-    border-color: var(--status-live-border);
-    color: var(--status-live-text);
+  .status-chip::before {
+    content: "";
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--ink-faint);
   }
-  .status-chip.is-sample {
-    background: var(--status-sample-bg);
-    border-color: var(--status-sample-border);
-    color: var(--status-sample-text);
-  }
+  .status-chip.is-live::before { background: var(--sign-green); }
+  .status-chip.is-sample::before { background: #B26A00; }
 
   /* ---------------------------------------------------------------------
-     Stat row
+     The week's four facts, each on a regulation plate. A green band states
+     a fact; a red band names a complaint, or a count that went up.
      --------------------------------------------------------------------- */
   .stat-row {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 12px;
-    margin-bottom: 20px;
+    gap: 14px;
+    margin-bottom: 28px;
   }
   .stat-card {
+    display: flex;
+    flex-direction: column;
     background: var(--paper-card);
-    border: 1px solid var(--hairline);
-    border-radius: 10px;
-    padding: 16px;
+    border: 2.5px solid var(--ink);
+    border-radius: 9px;
+    overflow: hidden;
+    text-align: center;
   }
   .stat-label {
     display: block;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    text-transform: uppercase;
+    padding: 9px 12px 7px;
+    background: var(--sign-green);
+    color: #fff;
+    font-weight: 700;
+    font-size: 14px;
+    line-height: 1;
     letter-spacing: 0.07em;
-    color: var(--ink-faint);
+    text-transform: uppercase;
   }
+  .stat-card.is-complaint .stat-label { background: var(--sign-red); }
   .stat-value {
     display: block;
-    font-family: var(--font-display);
+    margin: auto 0;
+    padding: 18px 12px 0;
     font-weight: 700;
-    font-size: clamp(20px, 3.2vw, 28px);
-    letter-spacing: -0.01em;
+    font-size: clamp(23px, 2.7vw, 34px);
+    line-height: 1.04;
+    letter-spacing: 0.01em;
+    text-transform: uppercase;
+    text-wrap: balance;
     font-variant-numeric: tabular-nums;
-    margin-top: 6px;
-    line-height: 1.15;
   }
   .stat-sub {
     display: block;
-    margin-top: 4px;
-    font-size: 12.5px;
+    padding: 8px 12px 16px;
+    font-size: 14px;
     color: var(--ink-soft);
     font-variant-numeric: tabular-nums;
   }
 
   /* ---------------------------------------------------------------------
-     Insight banner
+     The week in one sentence
      --------------------------------------------------------------------- */
   .insight-banner {
-    background: var(--paper-card);
-    border: 1px solid var(--hairline);
-    border-left: 5px solid var(--accent);
-    border-radius: 8px;
-    padding: 14px 18px;
-    margin-bottom: 24px;
+    max-width: 62ch;
+    margin: 0 0 40px;
   }
   .insight-banner p {
     margin: 0;
-    font-size: 14.5px;
-    color: var(--ink);
-  }
-  .insight-eyebrow {
-    display: block;
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--ink-faint);
-    margin-bottom: 4px;
+    font-size: clamp(19px, 2.2vw, 24px);
+    font-weight: 600;
+    line-height: 1.3;
   }
 
   /* ---------------------------------------------------------------------
-     Chart grid + cards
+     Charts: a heading on the page, the drawing on a white plate
      --------------------------------------------------------------------- */
   .chart-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 16px;
+    gap: 38px 28px;
     margin-bottom: 8px;
   }
   .chart-card {
     grid-column: span 1;
-    background: var(--paper-card);
-    border: 1px solid var(--hairline);
-    border-radius: 12px;
-    padding: 18px;
     display: flex;
     flex-direction: column;
+    border-top: 4px solid var(--ink);
+    padding-top: 14px;
   }
   .chart-card--wide {
     grid-column: 1 / -1;
   }
   .chart-card h2 {
     margin: 0;
-    font-family: var(--font-display);
     font-weight: 700;
-    font-size: 16px;
-    letter-spacing: -0.01em;
+    font-size: 23px;
+    line-height: 1.15;
   }
   .chart-eyebrow {
     display: block;
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--ink-faint);
-    margin-top: 3px;
-    margin-bottom: 12px;
+    margin: 3px 0 14px;
+    font-size: 15px;
+    color: var(--ink-soft);
+  }
+  .chart-plate {
+    background: var(--paper-card);
+    border-radius: 6px;
+    padding: 14px 16px;
   }
   .chart-canvas {
     display: block;
@@ -252,19 +226,17 @@
   #chartComplaints { height: 300px; }
   #chartBorough { height: 260px; }
   #chartTrend { height: 240px; }
-
   .chart-note {
-    margin: 8px 0 0;
-    font-size: 12px;
+    margin: 10px 0 0;
+    font-size: 14px;
     color: var(--ink-faint);
   }
   .takeaway {
     margin: 12px 0 0;
-    padding-top: 12px;
-    border-top: 1px solid var(--hairline-soft);
-    font-size: 13.5px;
+    font-size: 16px;
     color: var(--ink-soft);
     line-height: 1.45;
+    max-width: 62ch;
   }
 
   /* ---------------------------------------------------------------------
@@ -287,39 +259,17 @@
      Footer
      --------------------------------------------------------------------- */
   footer {
-    margin-top: 32px;
-    padding: 20px 0 40px;
+    margin-top: 40px;
+    padding: 18px 0 40px;
     border-top: 1px solid var(--hairline);
   }
   footer p {
     margin: 0;
-    font-size: 12.5px;
+    font-size: 14px;
     color: var(--ink-faint);
     max-width: 62ch;
   }
-
-  /* ---------------------------------------------------------------------
-     Entrance motion: subtle, single pass, off entirely under
-     prefers-reduced-motion. Not a decoration layered on top, the only
-     motion this page has.
-     --------------------------------------------------------------------- */
-  @media (prefers-reduced-motion: no-preference) {
-    .stat-card, .chart-card, .insight-banner {
-      animation: rise 360ms ease-out both;
-    }
-    .stat-card:nth-child(1) { animation-delay: 0ms; }
-    .stat-card:nth-child(2) { animation-delay: 50ms; }
-    .stat-card:nth-child(3) { animation-delay: 100ms; }
-    .stat-card:nth-child(4) { animation-delay: 150ms; }
-    .insight-banner { animation-delay: 180ms; }
-    .chart-card:nth-child(1) { animation-delay: 220ms; }
-    .chart-card:nth-child(2) { animation-delay: 260ms; }
-    .chart-card:nth-child(3) { animation-delay: 300ms; }
-    @keyframes rise {
-      from { opacity: 0; transform: translateY(8px); }
-      to   { opacity: 1; transform: translateY(0); }
-    }
-  }
+  footer a { color: var(--ink-soft); }
 
   /* ---------------------------------------------------------------------
      Responsive
@@ -328,20 +278,17 @@
     .chart-grid { grid-template-columns: 1fr; }
     .chart-card { grid-column: 1 / -1; }
   }
-  @media (max-width: 640px) {
+  @media (max-width: 760px) {
     .stat-row { grid-template-columns: repeat(2, 1fr); }
   }
   @media (max-width: 420px) {
-    .stat-row { grid-template-columns: 1fr; }
     #chartComplaints { height: 340px; }
+    .chart-plate { padding: 12px 10px; }
   }
 </style>
 </head>
 <body>
 
-<div class="line-strip" aria-hidden="true">
-  <span class="m"></span><span class="bk"></span><span class="q"></span><span class="bx"></span><span class="si"></span>
-</div>
 
 <div class="container">
 
@@ -350,7 +297,7 @@
       <h1>NYC PULSE</h1>
       <p class="tagline">311 service requests across New York City, the last seven days.</p>
     </div>
-    <div class="status-chip" id="statusChip" role="status" aria-live="polite">checking data source...</div>
+    <div class="status-chip" id="statusChip" role="status" aria-live="polite">Checking the data source</div>
   </header>
 
   <main>
@@ -365,66 +312,71 @@
         <span class="stat-value" id="statBorough">·</span>
         <span class="stat-sub" id="statBoroughSub">loading</span>
       </div>
-      <div class="stat-card">
+      <div class="stat-card is-complaint">
         <span class="stat-label">Top complaint</span>
         <span class="stat-value" id="statType">·</span>
         <span class="stat-sub" id="statTypeSub">loading</span>
       </div>
-      <div class="stat-card">
-        <span class="stat-label">Day-over-day</span>
+      <div class="stat-card" id="trendPlate">
+        <span class="stat-label">Day over day</span>
         <span class="stat-value" id="statTrend">·</span>
         <span class="stat-sub" id="statTrendSub">loading</span>
       </div>
     </section>
 
     <section class="insight-banner">
-      <span class="insight-eyebrow">What stands out</span>
-      <p id="insightText">Crunching the week's 311 data...</p>
+      <p id="insightText">Crunching the week's 311 data…</p>
     </section>
 
     <section class="chart-grid" aria-label="Charts">
 
       <article class="chart-card">
         <h2>Top complaint types</h2>
-        <span class="chart-eyebrow">Top 8 &middot; last 7 days &middot; citywide</span>
-        <canvas id="chartComplaints" class="chart-canvas" role="img" aria-label="Horizontal bar chart of the eight most common 311 complaint types in the last seven days, ranked by request count.">
-          Your browser does not support canvas charts. See the data table below for the same numbers.
-        </canvas>
+        <span class="chart-eyebrow">The top 8 citywide, last 7 days</span>
+        <div class="chart-plate">
+          <canvas id="chartComplaints" class="chart-canvas" role="img" aria-label="Horizontal bar chart of the eight most common 311 complaint types in the last seven days, ranked by request count.">
+            Your browser does not support canvas charts. See the data table below for the same numbers.
+          </canvas>
+        </div>
         <table class="sr-only" id="tableComplaints">
           <caption>Top complaint types, last 7 days</caption>
           <thead><tr><th scope="col">Complaint type</th><th scope="col">Requests</th></tr></thead>
           <tbody></tbody>
         </table>
-        <p class="takeaway" id="takeawayComplaints">Loading...</p>
+        <p class="takeaway" id="takeawayComplaints">Loading…</p>
       </article>
 
       <article class="chart-card">
         <h2>Requests by borough</h2>
-        <span class="chart-eyebrow">5 boroughs &middot; last 7 days</span>
-        <canvas id="chartBorough" class="chart-canvas" role="img" aria-label="Proportional bar and legend showing the share of 311 requests filed by each of the five boroughs in the last seven days.">
-          Your browser does not support canvas charts. See the data table below for the same numbers.
-        </canvas>
+        <span class="chart-eyebrow">All five boroughs, last 7 days</span>
+        <div class="chart-plate">
+          <canvas id="chartBorough" class="chart-canvas" role="img" aria-label="Proportional bar and legend showing the share of 311 requests filed by each of the five boroughs in the last seven days.">
+            Your browser does not support canvas charts. See the data table below for the same numbers.
+          </canvas>
+        </div>
         <table class="sr-only" id="tableBorough">
           <caption>Requests by borough, last 7 days</caption>
           <thead><tr><th scope="col">Borough</th><th scope="col">Requests</th><th scope="col">Share</th></tr></thead>
           <tbody></tbody>
         </table>
-        <p class="takeaway" id="takeawayBorough">Loading...</p>
+        <p class="takeaway" id="takeawayBorough">Loading…</p>
       </article>
 
       <article class="chart-card chart-card--wide">
         <h2>Requests per day</h2>
-        <span class="chart-eyebrow">Daily volume &middot; last 7 days &middot; citywide</span>
-        <canvas id="chartTrend" class="chart-canvas" role="img" aria-label="Line and area chart of total 311 requests per day over the last seven days, with today's still-in-progress count emphasized as the final point.">
-          Your browser does not support canvas charts. See the data table below for the same numbers.
-        </canvas>
-        <p class="chart-note" id="chartTrendNote">Loading...</p>
+        <span class="chart-eyebrow">Citywide, each of the last 7 days</span>
+        <div class="chart-plate">
+          <canvas id="chartTrend" class="chart-canvas" role="img" aria-label="Line and area chart of total 311 requests per day over the last seven days, with today's still-in-progress count emphasized as the final point.">
+            Your browser does not support canvas charts. See the data table below for the same numbers.
+          </canvas>
+        </div>
+        <p class="chart-note" id="chartTrendNote">Loading…</p>
         <table class="sr-only" id="tableTrend">
           <caption>Requests per day, last 7 days</caption>
           <thead><tr><th scope="col">Day</th><th scope="col">Requests</th></tr></thead>
           <tbody></tbody>
         </table>
-        <p class="takeaway" id="takeawayTrend">Loading...</p>
+        <p class="takeaway" id="takeawayTrend">Loading…</p>
       </article>
 
     </section>
@@ -692,11 +644,11 @@
     var chip = document.getElementById('statusChip');
     if (sourceLabel === 'live') {
       var now = new Date();
-      chip.textContent = 'live data · fetched ' + pad2(now.getHours()) + ':' + pad2(now.getMinutes());
+      chip.textContent = 'Live data, fetched ' + pad2(now.getHours()) + ':' + pad2(now.getMinutes());
       chip.classList.add('is-live');
       chip.classList.remove('is-sample');
     } else {
-      chip.textContent = 'sample data · live fetch unavailable';
+      chip.textContent = 'Sample data, the live fetch failed';
       chip.classList.add('is-sample');
       chip.classList.remove('is-live');
     }
@@ -720,18 +672,22 @@
     var days = data.days;
     var trendValueText = '·';
     var trendSubText = 'not enough days to compare';
+    var trendUp = false;
     if (days.length >= 3) {
       var yesterday = days[days.length - 2];
       var dayBefore = days[days.length - 3];
       if (dayBefore.count > 0) {
         var pct = ((yesterday.count - dayBefore.count) / dayBefore.count) * 100;
         var dir = pct >= 0 ? 'up' : 'down';
+        trendUp = pct > 0;
         trendValueText = (pct >= 0 ? '+' : '') + pct.toFixed(0) + '%';
         trendSubText = dir + ' vs. the day before (' + weekdayLabel(dayBefore.date) + ' to ' + weekdayLabel(yesterday.date) + ')';
       }
     }
     document.getElementById('statTrend').textContent = trendValueText;
     document.getElementById('statTrendSub').textContent = trendSubText;
+    // more complaints than the day before reads as a red plate
+    document.getElementById('trendPlate').classList.toggle('is-complaint', trendUp);
   }
 
   function updateInsight(data) {
@@ -903,7 +859,7 @@
 
     if (items.length === 0) {
       ctx.fillStyle = INK_FAINT_HEX;
-      ctx.font = '13px "Segoe UI", sans-serif';
+      ctx.font = '14px "Bahnschrift", "DIN Alternate", "Roboto Condensed", "Arial Narrow", sans-serif';
       ctx.fillText('No complaint data available.', 12, 20);
       return;
     }
@@ -920,7 +876,7 @@
     items.forEach(function (item, i) {
       var blockTop = topPad + i * blockH;
 
-      ctx.font = '600 12px "Segoe UI", sans-serif';
+      ctx.font = '600 13px "Bahnschrift", "DIN Alternate", "Roboto Condensed", "Arial Narrow", sans-serif';
       ctx.fillStyle = INK_HEX;
       ctx.textAlign = 'left';
       var label = truncateToWidth(ctx, item.type, w - rightPad - leftPad - 4);
@@ -953,7 +909,7 @@
 
     if (total === 0) {
       ctx.fillStyle = INK_FAINT_HEX;
-      ctx.font = '13px "Segoe UI", sans-serif';
+      ctx.font = '14px "Bahnschrift", "DIN Alternate", "Roboto Condensed", "Arial Narrow", sans-serif';
       ctx.fillText('No borough data available.', 12, 20);
       return;
     }
@@ -982,7 +938,7 @@
       ctx.arc(barX + 5, y, 5, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.font = '600 12px "Segoe UI", sans-serif';
+      ctx.font = '600 13px "Bahnschrift", "DIN Alternate", "Roboto Condensed", "Arial Narrow", sans-serif';
       ctx.fillStyle = INK_HEX;
       ctx.textAlign = 'left';
       ctx.fillText(e.label, barX + 16, y + 4);
@@ -1005,7 +961,7 @@
 
     if (!days || days.length === 0) {
       ctx.fillStyle = INK_FAINT_HEX;
-      ctx.font = '13px "Segoe UI", sans-serif';
+      ctx.font = '14px "Bahnschrift", "DIN Alternate", "Roboto Condensed", "Arial Narrow", sans-serif';
       ctx.fillText('No daily data available.', 12, 20);
       return;
     }
